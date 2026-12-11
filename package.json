@@ -1,5 +1,5 @@
 {
-  "name": "fmrpack",
+  "name": "@gitnaseem745/fmrpack",
   "version": "1.0.0",
   "description": "Convert BMP/DIB fingerprint images to ISO/IEC 19794-4 (FIR with WSQ) and ISO/IEC 19794-2 (FMR) templates in Node.js and CLI.",
   "main": "index.js",
