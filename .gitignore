@@ -1,0 +1,11 @@
+venv/
+.idea/
+__pycache__/
+*.pyc
+node_modules/
+temp/
+test_mock_data/
+test_output/
+fir_fmr_output/
+fmrpack_output/
+*.zip

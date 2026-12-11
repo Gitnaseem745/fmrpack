@@ -1,0 +1,11 @@
+demo/
+test.js
+temp/
+test_mock_data/
+test_output/
+fir_fmr_output/
+fmrpack_output/
+__pycache__/
+*.pyc
+*.zip
+

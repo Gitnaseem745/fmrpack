@@ -1,0 +1,63 @@
+{
+  "name": "fmrpack",
+  "version": "1.0.0",
+  "description": "Convert BMP/DIB fingerprint images to ISO/IEC 19794-4 (FIR with WSQ) and ISO/IEC 19794-2 (FMR) templates in Node.js and CLI.",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "bin": {
+    "fmrpack": "bin/fmrpack.js"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "public/",
+    "python/",
+    "!**/__pycache__/**",
+    "!**/*.pyc",
+    "index.js",
+    "index.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Gitnaseem745/fmrpack.git"
+  },
+  "homepage": "https://github.com/Gitnaseem745/fmrpack#readme",
+  "bugs": {
+    "url": "https://github.com/Gitnaseem745/fmrpack/issues"
+  },
+  "keywords": [
+    "fmrpack",
+    "bmp-to-fir",
+    "bmp-to-fmr",
+    "fingerprint",
+    "biometrics",
+    "fir",
+    "fmr",
+    "wsq",
+    "bmp",
+    "dib",
+    "iso-19794-2",
+    "iso-19794-4",
+    "minutiae",
+    "finger-image-record",
+    "finger-minutiae-record",
+    "afis",
+    "rdservice",
+    "uidai",
+    "stqc",
+    "cli"
+  ],
+  "author": "Naseem Ansari <https://github.com/Gitnaseem745>",
+  "license": "MIT",
+  "engines": {
+    "node": ">=16.0.0"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.10"
+  }
+}
