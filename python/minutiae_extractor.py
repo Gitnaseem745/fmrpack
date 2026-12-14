@@ -104,14 +104,22 @@ def zhang_suen_thin(binary_img: np.ndarray) -> np.ndarray:
     return skel
 
 
-def _walk_branch(skel: np.ndarray, start_y: int, start_x: int, prev_y: int, prev_x: int, steps: int = 8) -> Tuple[int, int, int]:
+def _walk_branch(
+    skel: np.ndarray,
+    start_y: int,
+    start_x: int,
+    prev_y: int,
+    prev_x: int,
+    steps: int = 10,
+    forbidden_first: Optional[set] = None,
+) -> Tuple[int, int, int]:
     """Walk along a skeleton branch up to `steps` pixels, returning (end_y, end_x, length)."""
     h, w = skel.shape
     cy, cx = start_y, start_x
     py, px = prev_y, prev_x
     length = 1
 
-    for _ in range(steps - 1):
+    for step_idx in range(steps - 1):
         next_candidates = []
         for dy in (-1, 0, 1):
             for dx in (-1, 0, 1):
@@ -119,8 +127,11 @@ def _walk_branch(skel: np.ndarray, start_y: int, start_x: int, prev_y: int, prev
                     continue
                 ny, nx = cy + dy, cx + dx
                 if 0 <= ny < h and 0 <= nx < w and skel[ny, nx] == 1:
-                    if not (ny == py and nx == px):
-                        next_candidates.append((ny, nx))
+                    if ny == py and nx == px:
+                        continue
+                    if step_idx == 0 and forbidden_first and (ny, nx) in forbidden_first:
+                        continue
+                    next_candidates.append((ny, nx))
         if len(next_candidates) != 1:
             break
         py, px = cy, cx
@@ -128,6 +139,90 @@ def _walk_branch(skel: np.ndarray, start_y: int, start_x: int, prev_y: int, prev
         length += 1
 
     return cy, cx, length
+
+
+def _prune_short_spurs(skel: np.ndarray, max_spur_len: int = 4) -> np.ndarray:
+    """Remove tiny terminal spurs connected to skeleton junctions."""
+    pruned = skel.copy()
+    h, w = pruned.shape
+    for _ in range(max_spur_len):
+        p = pruned.astype(np.int16)
+        nb = (
+            p[:-2, 1:-1] + p[:-2, 2:] + p[1:-1, 2:] + p[2:, 2:]
+            + p[2:, 1:-1] + p[2:, :-2] + p[1:-1, :-2] + p[:-2, :-2]
+        )
+        tips_y, tips_x = np.where((pruned[1:-1, 1:-1] == 1) & (nb == 1))
+        removed = False
+        for y_off, x_off in zip(tips_y, tips_x):
+            cy, cx = int(y_off + 1), int(x_off + 1)
+            path = [(cy, cx)]
+            py, px = -1, -1
+            hit_junction = False
+            for _ in range(max_spur_len):
+                nbs = []
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        if dy == 0 and dx == 0:
+                            continue
+                        ny, nx = cy + dy, cx + dx
+                        if 0 <= ny < h and 0 <= nx < w and pruned[ny, nx] == 1 and not (ny == py and nx == px):
+                            nbs.append((ny, nx))
+                if len(nbs) == 0:
+                    break
+                if len(nbs) >= 2:
+                    hit_junction = True
+                    break
+                ny, nx = nbs[0]
+                # Check if next pixel itself is a junction (>=3 total neighbors)
+                deg = int(np.sum(pruned[max(0, ny - 1):min(h, ny + 2), max(0, nx - 1):min(w, nx + 2)])) - 1
+                if deg >= 3:
+                    hit_junction = True
+                    break
+                py, px = cy, cx
+                cy, cx = ny, nx
+                path.append((cy, cx))
+            if hit_junction and len(path) <= max_spur_len:
+                for sy, sx in path:
+                    pruned[sy, sx] = 0
+                removed = True
+        if not removed:
+            break
+    return pruned
+
+
+def _distinct_ring_branches(skel: np.ndarray, y: int, x: int) -> List[Tuple[int, int]]:
+    """
+    Return one representative pixel per distinct branch leaving (y, x) around its 8-neighbor ring,
+    clustering 4-adjacent stair-step pixels so bifurcations do not collapse on step 1.
+    """
+    ring_offsets = [(-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1)]
+    h, w = skel.shape
+    ring_pts = []
+    for dy, dx in ring_offsets:
+        ny, nx = y + dy, x + dx
+        if 0 <= ny < h and 0 <= nx < w and skel[ny, nx] == 1:
+            ring_pts.append((ny, nx))
+
+    if len(ring_pts) <= 1:
+        return ring_pts
+
+    # Cluster pixels that are 4-connected inside the 8-ring (e.g. N and NE)
+    clusters: List[List[Tuple[int, int]]] = []
+    for pt in ring_pts:
+        if clusters and (abs(pt[0] - clusters[-1][-1][0]) + abs(pt[1] - clusters[-1][-1][1]) == 1):
+            clusters[-1].append(pt)
+        else:
+            clusters.append([pt])
+    if len(clusters) > 1 and (abs(clusters[0][0][0] - clusters[-1][-1][0]) + abs(clusters[0][0][1] - clusters[-1][-1][1]) == 1):
+        clusters[0] = clusters[-1] + clusters[0]
+        clusters.pop()
+
+    # Prefer the 4-connected cardinal pixel in a cluster if present, else the first pixel
+    reps: List[Tuple[int, int]] = []
+    for cl in clusters:
+        cardinal = [p for p in cl if (p[0] == y or p[1] == x)]
+        reps.append(cardinal[0] if cardinal else cl[0])
+    return reps
 
 
 def _angle_from_vector(dx: float, dy: float) -> float:
@@ -147,32 +242,32 @@ def _compute_minutia_angle(
     mtype: int,
 ) -> Tuple[float, bool]:
     """
-    Compute minutia direction angle [0, 360) and whether the branch length looks valid
-    (not a tiny spur/island).
+    Compute minutia direction angle [0, 360) per ISO/IEC 19794-2:2005 & ANSI/INCITS 378:
+      - Ridge ending (type=1): points back along the ending ridge
+      - Bifurcation (type=2): points into the acute-angle bifurcation valley
+    Returns (angle_deg, is_valid).
     """
-    h, w = skel.shape
-    neighbors = []
-    for dy in (-1, 0, 1):
-        for dx in (-1, 0, 1):
-            if dy == 0 and dx == 0:
-                continue
-            ny, nx = y + dy, x + dx
-            if 0 <= ny < h and 0 <= nx < w and skel[ny, nx] == 1:
-                neighbors.append((ny, nx))
+    branches = _distinct_ring_branches(skel, y, x)
 
-    if mtype == 1 and len(neighbors) >= 1:
-        # Ridge ending: trace along the ridge away from endpoint, then point opposite (into continuation)
-        ny, nx = neighbors[0]
-        ey, ex, length = _walk_branch(skel, ny, nx, y, x, steps=8)
+    if mtype == 1 and len(branches) >= 1:
+        ny, nx = branches[0]
+        ey, ex, length = _walk_branch(skel, ny, nx, y, x, steps=10)
         if length < 4:
             return 0.0, False
-        return _angle_from_vector(x - ex, y - ey), True
+        return _angle_from_vector(ex - x, ey - y), True
 
-    if mtype == 2 and len(neighbors) >= 3:
-        # Bifurcation: trace all 3 branches; reject tiny spurs (<4 px)
+    if mtype == 2 and len(branches) >= 3:
         branch_vecs = []
-        for ny, nx in neighbors[:3]:
-            ey, ex, length = _walk_branch(skel, ny, nx, y, x, steps=8)
+        ring_set = set()
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy != 0 or dx != 0:
+                    ring_set.add((y + dy, x + dx))
+
+        for ny, nx in branches[:3]:
+            ey, ex, length = _walk_branch(
+                skel, ny, nx, y, x, steps=10, forbidden_first=ring_set - {(ny, nx)}
+            )
             if length < 4:
                 return 0.0, False
             vx, vy = float(ex - x), float(ey - y)
@@ -181,7 +276,7 @@ def _compute_minutia_angle(
                 branch_vecs.append((vx / norm, vy / norm))
 
         if len(branch_vecs) == 3:
-            # Find the two branches that are closest in direction (forming the valley) and average them
+            # Find the two branches forming the acute-angle valley and average them
             best_pair = None
             best_dot = -2.0
             for i in range(3):
@@ -246,16 +341,35 @@ def extract_minutiae(
         if stats[lbl, cv2.CC_STAT_AREA] >= 12:
             cleaned_ridges[labels == lbl] = 1
 
-    skel = zhang_suen_thin(cleaned_ridges)
+    # Fill small enclosed holes inside ridges so thinning doesn't spawn fake "eye" loops
+    valleys = (1 - cleaned_ridges).astype(np.uint8)
+    v_num, v_labels, v_stats, _ = cv2.connectedComponentsWithStats(valleys, connectivity=8)
+    for lbl in range(1, v_num):
+        bx = v_stats[lbl, cv2.CC_STAT_LEFT]
+        by = v_stats[lbl, cv2.CC_STAT_TOP]
+        bw = v_stats[lbl, cv2.CC_STAT_WIDTH]
+        bh = v_stats[lbl, cv2.CC_STAT_HEIGHT]
+        if v_stats[lbl, cv2.CC_STAT_AREA] <= 65 and bx > 0 and by > 0 and (bx + bw) < w and (by + bh) < h:
+            cleaned_ridges[v_labels == lbl] = 1
 
-    # Erode foreground mask so boundary cutoffs don't produce false endings
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21))
-    inner_mask = cv2.erode(mask, kernel, iterations=1)
+    skel = zhang_suen_thin(cleaned_ridges)
+    skel = _prune_short_spurs(skel, max_spur_len=4)
+    skel = zhang_suen_thin(skel)
+
+    # Erode foreground mask with constant-0 outer border so cutoffs at image edges don't emit false endings
+    mask_bordered = (mask > 0).astype(np.uint8)
+    mask_bordered[0, :] = 0
+    mask_bordered[-1, :] = 0
+    mask_bordered[:, 0] = 0
+    mask_bordered[:, -1] = 0
+    erode_k = 31 if min(h, w) >= 240 else 21
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (erode_k, erode_k))
+    inner_mask = cv2.erode(mask_bordered, kernel, iterations=1, borderType=cv2.BORDER_CONSTANT, borderValue=0)
     if np.sum(inner_mask) < 100:
-        inner_mask = cv2.erode(mask, np.ones((9, 9), dtype=np.uint8), iterations=1)
+        inner_mask = cv2.erode(mask_bordered, np.ones((9, 9), dtype=np.uint8), iterations=1, borderType=cv2.BORDER_CONSTANT, borderValue=0)
 
     # Distance from mask boundary for quality scoring
-    dist_transform = cv2.distanceTransform((mask > 0).astype(np.uint8), cv2.DIST_L2, 5)
+    dist_transform = cv2.distanceTransform(mask_bordered, cv2.DIST_L2, 5)
     max_dist = max(1.0, float(np.max(dist_transform)))
 
     # Rutovitz Crossing Number on interior skeleton pixels
@@ -279,11 +393,13 @@ def extract_minutiae(
     end_ys, end_xs = np.where(center_mask & (cn == 1))
     bif_ys, bif_xs = np.where(center_mask & (cn == 3))
 
+    margin_x = 18 if w >= 240 else 10
+    margin_y = 18 if h >= 240 else 10
     candidates: List[Dict] = []
 
     for y_off, x_off in zip(end_ys, end_xs):
         y, x = int(y_off + 1), int(x_off + 1)
-        if x < 10 or x >= w - 10 or y < 10 or y >= h - 10:
+        if x < margin_x or x >= w - margin_x or y < margin_y or y >= h - margin_y:
             continue
         angle, valid = _compute_minutia_angle(skel, orientim, y, x, mtype=1)
         if not valid:
@@ -294,7 +410,7 @@ def extract_minutiae(
 
     for y_off, x_off in zip(bif_ys, bif_xs):
         y, x = int(y_off + 1), int(x_off + 1)
-        if x < 10 or x >= w - 10 or y < 10 or y >= h - 10:
+        if x < margin_x or x >= w - margin_x or y < margin_y or y >= h - margin_y:
             continue
         angle, valid = _compute_minutia_angle(skel, orientim, y, x, mtype=2)
         if not valid:
