@@ -19,6 +19,11 @@ import numpy as np
 from fingerprint_enhancer.fingerprint_image_enhancer import FingerprintImageEnhancer
 
 
+def create_default_enhancer() -> FingerprintImageEnhancer:
+    """Create the calibrated Gabor enhancer tuned against real Mantra L1 prints."""
+    return FingerprintImageEnhancer(ridge_segment_thresh=0.18, ridge_filter_thresh=-3.0)
+
+
 def compute_image_quality(gray_img: np.ndarray, mask: Optional[np.ndarray] = None) -> int:
     """Estimate overall fingerprint image quality in [0, 100]."""
     if gray_img is None or gray_img.size == 0:
@@ -26,23 +31,27 @@ def compute_image_quality(gray_img: np.ndarray, mask: Optional[np.ndarray] = Non
 
     arr = gray_img.astype(np.float32)
     if mask is not None and np.any(mask):
-        fg = arr[mask.astype(bool)]
+        fg_mask = mask.astype(bool)
+        fg = arr[fg_mask]
         coverage = float(np.mean(mask > 0))
     else:
+        fg_mask = None
         fg = arr.ravel()
         coverage = 1.0
 
     if fg.size == 0:
         return 0
 
-    std_score = min(1.0, float(np.std(fg)) / 55.0)
+    std_score = min(1.0, float(np.std(fg)) / 85.0)
     lap = cv2.Laplacian(arr, cv2.CV_32F)
-    sharp_val = float(np.std(lap[mask.astype(bool)])) if (mask is not None and np.any(mask)) else float(np.std(lap))
-    sharp_score = min(1.0, sharp_val / 28.0)
-    cov_score = min(1.0, coverage / 0.45)
+    sharp_val = float(np.std(lap[fg_mask])) if fg_mask is not None else float(np.std(lap))
+    sharp_score = min(1.0, sharp_val / 75.0)
+    cov_score = min(1.0, coverage / 0.70)
+    mid_frac = float(np.mean((gray_img >= 30) & (gray_img <= 225)))
+    naturalness = min(1.0, mid_frac / 0.35)
 
-    combined = 0.45 * std_score + 0.35 * sharp_score + 0.20 * cov_score
-    return int(round(max(10.0, min(99.0, combined * 100.0))))
+    combined = 0.40 * std_score + 0.30 * sharp_score + 0.20 * cov_score + 0.10 * naturalness
+    return int(round(max(20.0, min(92.0, 20.0 + 72.0 * combined))))
 
 
 def zhang_suen_thin(binary_img: np.ndarray) -> np.ndarray:
@@ -299,6 +308,49 @@ def _compute_minutia_angle(
     return 0.0, True
 
 
+def _angular_diff_deg(a: float, b: float) -> float:
+    """Shortest angular difference in degrees [0, 180]."""
+    diff = abs(a - b) % 360.0
+    return 360.0 - diff if diff > 180.0 else diff
+
+
+def _prune_broken_ridge_pairs(
+    candidates: List[Dict],
+    max_gap: float = 16.0,
+    min_opp_angle: float = 140.0,
+) -> List[Dict]:
+    """Remove opposing ending pairs created by a short gap across a broken ridge."""
+    end_indices = [idx for idx, m in enumerate(candidates) if m["type"] == 1]
+    pairs: List[Tuple[float, int, int]] = []
+    for ii in range(len(end_indices)):
+        i = end_indices[ii]
+        m1 = candidates[i]
+        for jj in range(ii + 1, len(end_indices)):
+            j = end_indices[jj]
+            m2 = candidates[j]
+            dx = m2["x"] - m1["x"]
+            dy = m2["y"] - m1["y"]
+            dist = math.hypot(dx, dy)
+            if dist < 2.0 or dist > max_gap:
+                continue
+            dir_12 = math.degrees(math.atan2(-dy, dx)) % 360.0
+            dir_21 = (dir_12 + 180.0) % 360.0
+            if (
+                _angular_diff_deg(m1["angle"], dir_12) >= min_opp_angle
+                and _angular_diff_deg(m2["angle"], dir_21) >= min_opp_angle
+            ):
+                pairs.append((dist, i, j))
+
+    pairs.sort(key=lambda item: item[0])
+    dropped = set()
+    for _, i, j in pairs:
+        if i not in dropped and j not in dropped:
+            dropped.add(i)
+            dropped.add(j)
+
+    return [m for idx, m in enumerate(candidates) if idx not in dropped]
+
+
 def extract_minutiae(
     gray_img: np.ndarray,
     enhancer: Optional[FingerprintImageEnhancer] = None,
@@ -328,8 +380,13 @@ def extract_minutiae(
             "mask": np.zeros((h, w), dtype=np.uint8),
         }
 
-    enhancer = enhancer or FingerprintImageEnhancer()
-    enhanced_bool = enhancer.enhance(gray_img, resize=False, invert_output=False)
+    # Lightly anti-alias strongly bimodal prints before Gabor filtering
+    proc_img = gray_img
+    if float(np.mean((gray_img >= 30) & (gray_img <= 225))) < 0.15:
+        proc_img = cv2.GaussianBlur(gray_img, (3, 3), 0.7)
+
+    enhancer = enhancer or create_default_enhancer()
+    enhanced_bool = enhancer.enhance(proc_img, resize=False, invert_output=False)
     mask = np.asarray(enhancer._mask, dtype=np.uint8)
     orientim = np.asarray(enhancer._orientim, dtype=np.float32) if len(enhancer._orientim) > 0 else None
 
@@ -356,13 +413,21 @@ def extract_minutiae(
     skel = _prune_short_spurs(skel, max_spur_len=4)
     skel = zhang_suen_thin(skel)
 
+    # Drop tiny isolated skeleton fragments that only emit spurious ending pairs
+    skel_n, skel_labels, skel_stats, _ = cv2.connectedComponentsWithStats(skel.astype(np.uint8), connectivity=8)
+    filtered_skel = np.zeros_like(skel)
+    for lbl in range(1, skel_n):
+        if skel_stats[lbl, cv2.CC_STAT_AREA] >= 16:
+            filtered_skel[skel_labels == lbl] = 1
+    skel = filtered_skel
+
     # Erode foreground mask with constant-0 outer border so cutoffs at image edges don't emit false endings
     mask_bordered = (mask > 0).astype(np.uint8)
     mask_bordered[0, :] = 0
     mask_bordered[-1, :] = 0
     mask_bordered[:, 0] = 0
     mask_bordered[:, -1] = 0
-    erode_k = 31 if min(h, w) >= 240 else 21
+    erode_k = 33 if min(h, w) >= 240 else 21
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (erode_k, erode_k))
     inner_mask = cv2.erode(mask_bordered, kernel, iterations=1, borderType=cv2.BORDER_CONSTANT, borderValue=0)
     if np.sum(inner_mask) < 100:
@@ -419,6 +484,8 @@ def extract_minutiae(
         # Bifurcations slightly prioritized in tie-breaks
         qual = int(round(max(30.0, min(99.0, 50.0 + 48.0 * border_q))))
         candidates.append({"x": x, "y": y, "type": 2, "angle": round(angle, 2), "quality": qual})
+
+    candidates = _prune_broken_ridge_pairs(candidates, max_gap=16.0, min_opp_angle=140.0)
 
     # Sort by quality descending, then spatial NMS to remove spurious clusters
     candidates.sort(key=lambda m: m["quality"], reverse=True)

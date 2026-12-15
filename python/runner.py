@@ -22,7 +22,7 @@ from iso_encoder import (
     encode_fmr,
     resolve_finger_position,
 )
-from minutiae_extractor import compute_image_quality, extract_minutiae
+from minutiae_extractor import compute_image_quality, create_default_enhancer, extract_minutiae
 
 
 def load_fingerprint_image(input_path: str, flip: bool = False) -> Tuple[np.ndarray, int, int]:
@@ -219,7 +219,7 @@ def main():
         jobs = json.load(f)
 
     needs_enhancer = any(bool(j.get("fmr_output") or j.get("preview_output")) for j in jobs)
-    enhancer = FingerprintImageEnhancer() if needs_enhancer else None
+    enhancer = create_default_enhancer() if needs_enhancer else None
 
     results = []
     total = len(jobs)
