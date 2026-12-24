@@ -16,10 +16,10 @@ function printHelp() {
     console.log();
     console.log(`${log.C.bold}  OPTIONS${log.C.reset}`);
     console.log(`    --output, -o         Output directory (or .fir/.fmr path for single file)`);
-    console.log(`    --format, -f         Output format: 'fir', 'fmr', or 'both' (default: both)`);
+    console.log(`    --format, -f         Output format: 'fir', 'fmr', 'both', or 'fir/fmr' (default: both)`);
     console.log(`    --compression, -c    FIR image compression: 'wsq', 'raw', 'png', or 'jpeg' (default: wsq)`);
     console.log(`    --finger             Finger position 0..10 or name e.g. 'left_thumb' (default: auto)`);
-    console.log(`    --dpi                Override scanner DPI (auto-read from BMP or 500 fallback)`);
+    console.log(`    --dpi                Scanner DPI resolution (default: 500)`);
     console.log(`    --impression         ISO impression type code 0..8 (default: 0 = live-scan plain)`);
     console.log(`    --recursive, -r      Recursively scan directories for images`);
     console.log(`    --flip               Flip images horizontally before conversion`);
@@ -88,6 +88,7 @@ if (inspectFlagIdx !== -1) {
         format: 'both',
         compression: 'wsq',
         finger: 'auto',
+        dpi: 500,
         recursive: false,
         cleanup: true,
         flip: false,
@@ -141,9 +142,9 @@ if (inspectFlagIdx !== -1) {
         }
     }
 
-    const fmt = String(options.format).toLowerCase();
-    if (!['fir', 'fmr', 'both', 'all'].includes(fmt)) {
-        log.error(`Unsupported format "${options.format}". Use 'fir', 'fmr', or 'both'.`);
+    const fmt = String(options.format).toLowerCase().trim();
+    if (!['fir', 'fmr', 'both', 'all', 'fir/fmr', 'fmr/fir', 'fir,fmr', 'fmr,fir'].includes(fmt)) {
+        log.error(`Unsupported format "${options.format}". Use 'fir', 'fmr', 'both', or 'fir/fmr'.`);
         process.exit(1);
     }
 

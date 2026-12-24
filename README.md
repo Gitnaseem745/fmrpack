@@ -102,10 +102,10 @@ npx fmrpack --inspect ./iso_records/L2.fmr
 | Option | Alias | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--output` | `-o` | `<input_dir>/fmrpack_output` | Output folder (or `.fir`/`.fmr` file path for single-file, single-format mode) |
-| `--format` | `-f` | `both` | Output format: `fir`, `fmr`, or `both` |
+| `--format` | `-f` | `both` | Output format: `fir`, `fmr`, `both`, or `fir/fmr` |
 | `--compression` | `-c` | `wsq` | FIR payload compression: `wsq`, `raw`, `png`, or `jpeg` |
 | `--finger` | | `auto` | ISO finger position `0–10` or name (`left_thumb`, `right_index`, `L2`) |
-| `--dpi` | | `auto` (`500` fallback) | Override scanner resolution in DPI |
+| `--dpi` | | `500` | Scanner resolution in DPI |
 | `--impression` | | `0` | ISO impression type (`0` = live-scan plain) |
 | `--recursive` | `-r` | `false` | Recursively scan subdirectories |
 | `--flip` | | `false` | Horizontally flip image before encoding/extraction |

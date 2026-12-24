@@ -157,11 +157,11 @@ async function runTests() {
         assert.strictEqual(riFmr.views[0].fingerPosition, 2, 'right_index.bmp -> Right Index (2)');
         console.log('Passed');
 
-        console.log('\n--- Test 4: ZIP archive conversion ---');
+        console.log('\n--- Test 4: ZIP archive conversion (format: fir/fmr) ---');
         const zipOut = path.join(outDir, 'zip_out');
-        res = await convert(path.join(testDir, 'fingers.zip'), { outputDir: zipOut, format: 'both' });
+        res = await convert(path.join(testDir, 'fingers.zip'), { outputDir: zipOut, format: 'fir/fmr' });
         assert.strictEqual(res.length, 2);
-        assert.ok(res.every(r => r.status === 'success'));
+        assert.ok(res.every(r => r.status === 'success' && r.dpi === 500));
         assert.ok(fsSync.existsSync(path.join(zipOut, 'student_a', 'LT.fir')));
         assert.ok(fsSync.existsSync(path.join(zipOut, 'student_b', 'RI.fmr')));
         console.log('Passed');
