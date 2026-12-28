@@ -47,10 +47,10 @@ FIR_COMPRESSION_CODES: Dict[str, int] = {
 
 
 def resolve_finger_position(finger_opt: Optional[object], filename: str = "") -> int:
-    """Resolve an ISO 19794 finger position code (0..10) from explicit option or filename."""
+    """Resolve an ISO 19794 finger position code (0..10) from explicit option; defaults to 0 (Unknown)."""
     if finger_opt is not None and str(finger_opt).strip() != "":
         raw = str(finger_opt).strip().lower()
-        if raw != "auto":
+        if raw not in ("auto", "unknown"):
             if raw.isdigit():
                 code = int(raw)
                 if 0 <= code <= 10:
@@ -65,10 +65,6 @@ def resolve_finger_position(finger_opt: Optional[object], filename: str = "") ->
                     return code
             raise ValueError(f"Unknown finger position: {finger_opt}")
 
-    stem = os.path.splitext(os.path.basename(filename))[0]
-    for pattern, code in FINGER_ALIASES:
-        if pattern.search(stem):
-            return code
     return 0
 
 
@@ -100,8 +96,8 @@ def encode_fir(
         raise ValueError(f"Invalid image dimensions for FIR: {width}x{height}")
 
     if acquisition_level is None:
-        # ISO 19794-4 Table 1: 30 = 500 ppi (standard), 20 = 250/300 ppi
-        acquisition_level = 30 if max(dpi_x, dpi_y) >= 450 else 20
+        # ISO 19794-4 Table 1: 31 = 500 ppi (PIV / standard), 20 = 250/300 ppi
+        acquisition_level = 31 if max(dpi_x, dpi_y) >= 450 else 20
 
     finger_position = max(0, min(10, int(finger_position)))
     quality = max(0, min(100, int(quality)))

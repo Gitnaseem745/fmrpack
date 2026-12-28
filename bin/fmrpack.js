@@ -18,7 +18,7 @@ function printHelp() {
     console.log(`    --output, -o         Output directory (or .fir/.fmr path for single file)`);
     console.log(`    --format, -f         Output format: 'fir', 'fmr', 'both', or 'fir/fmr' (default: both)`);
     console.log(`    --compression, -c    FIR image compression: 'wsq', 'raw', 'png', or 'jpeg' (default: wsq)`);
-    console.log(`    --finger             Finger position 0..10 or name e.g. 'left_thumb' (default: auto)`);
+    console.log(`    --finger             Finger position 0..10 or name e.g. 'left_thumb' (default: unknown)`);
     console.log(`    --dpi                Scanner DPI resolution (default: 500)`);
     console.log(`    --impression         ISO impression type code 0..8 (default: 0 = live-scan plain)`);
     console.log(`    --recursive, -r      Recursively scan directories for images`);

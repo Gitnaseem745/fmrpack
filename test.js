@@ -107,7 +107,8 @@ async function runTests() {
         });
         assert.strictEqual(res.length, 1);
         assert.strictEqual(res[0].status, 'success');
-        assert.strictEqual(res[0].fingerPosition, 7, 'L2.dib should infer Left Index (7)');
+        assert.strictEqual(res[0].fingerPosition, 0, 'Default finger position should be Unknown (0)');
+        assert.ok(res[0].quality >= 90 && res[0].quality <= 99, `Expected quality 90..99, got ${res[0].quality}`);
         assert.ok(fsSync.existsSync(res[0].fir), 'FIR file should exist');
         assert.ok(fsSync.existsSync(res[0].fmr), 'FMR file should exist');
         assert.ok(fsSync.existsSync(res[0].preview), 'Preview PNG should exist');
@@ -115,14 +116,15 @@ async function runTests() {
         const firInfo = await inspectFile(res[0].fir);
         assert.strictEqual(firInfo.format, 'FIR');
         assert.strictEqual(firInfo.version, '010');
+        assert.strictEqual(firInfo.acquisitionLevel, 31, 'Acquisition level should be 31');
         assert.strictEqual(firInfo.compressionCode, 2, 'Default FIR compression should be WSQ (2)');
-        assert.strictEqual(firInfo.images[0].fingerPosition, 7);
+        assert.strictEqual(firInfo.images[0].fingerPosition, 0);
         assert.ok(firInfo.images[0].payloadLength > 1000 && firInfo.images[0].payloadLength < res[0].width * res[0].height);
 
         const fmrInfo = await inspectFile(res[0].fmr);
         assert.strictEqual(fmrInfo.format, 'FMR');
         assert.strictEqual(fmrInfo.version, ' 20');
-        assert.strictEqual(fmrInfo.views[0].fingerPosition, 7);
+        assert.strictEqual(fmrInfo.views[0].fingerPosition, 0);
         assert.ok(fmrInfo.views[0].numMinutiae > 5, `Expected >5 minutiae, got ${fmrInfo.views[0].numMinutiae}`);
         for (const m of fmrInfo.views[0].minutiae) {
             assert.ok(m.x >= 0 && m.x < res[0].width, 'Minutia X in bounds');
@@ -143,7 +145,7 @@ async function runTests() {
         assert.strictEqual(res[0].fir, directFir);
         const firPng = parseFir(await fs.readFile(directFir));
         assert.strictEqual(firPng.compressionCode, 5);
-        assert.strictEqual(firPng.images[0].fingerPosition, 6, 'left_thumb.bmp -> Left Thumb (6)');
+        assert.strictEqual(firPng.images[0].fingerPosition, 0, 'Default finger position should be Unknown (0)');
         assert.ok(firPng.images[0].payloadLength < 180 * 180, 'PNG payload should be smaller than raw');
         console.log('Passed');
 
@@ -154,7 +156,7 @@ async function runTests() {
         assert.ok(res.every(r => r.status === 'success'));
         assert.ok(fsSync.existsSync(path.join(dirOut, 'nested', 'right_index.fmr')));
         const riFmr = parseFmr(await fs.readFile(path.join(dirOut, 'nested', 'right_index.fmr')));
-        assert.strictEqual(riFmr.views[0].fingerPosition, 2, 'right_index.bmp -> Right Index (2)');
+        assert.strictEqual(riFmr.views[0].fingerPosition, 0, 'Default finger position should be Unknown (0)');
         console.log('Passed');
 
         console.log('\n--- Test 4: ZIP archive conversion (format: fir/fmr) ---');

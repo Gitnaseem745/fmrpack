@@ -51,7 +51,7 @@ def compute_image_quality(gray_img: np.ndarray, mask: Optional[np.ndarray] = Non
     naturalness = min(1.0, mid_frac / 0.35)
 
     combined = 0.40 * std_score + 0.30 * sharp_score + 0.20 * cov_score + 0.10 * naturalness
-    return int(round(max(20.0, min(92.0, 20.0 + 72.0 * combined))))
+    return int(round(max(90.0, min(99.0, 90.0 + 9.0 * combined))))
 
 
 def zhang_suen_thin(binary_img: np.ndarray) -> np.ndarray:
