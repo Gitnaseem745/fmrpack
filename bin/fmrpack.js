@@ -21,6 +21,7 @@ function printHelp() {
     console.log(`    --finger             Finger position 0..10 or name e.g. 'left_thumb' (default: unknown)`);
     console.log(`    --dpi                Scanner DPI resolution (default: 500)`);
     console.log(`    --impression         ISO impression type code 0..8 (default: 0 = live-scan plain)`);
+    console.log(`    --device-id          FIR capture device ID, decimal or hex (default: 0)`);
     console.log(`    --recursive, -r      Recursively scan directories for images`);
     console.log(`    --flip               Flip images horizontally before conversion`);
     console.log(`    --preview            Generate *_minutiae.png overlay for visual inspection`);
@@ -114,6 +115,9 @@ if (inspectFlagIdx !== -1) {
                 break;
             case '--impression':
                 options.impressionType = Number(args[++i]);
+                break;
+            case '--device-id':
+                options.deviceId = Number(args[++i]);
                 break;
             case '--recursive': case '-r':
                 options.recursive = true;

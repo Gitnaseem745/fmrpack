@@ -21,7 +21,7 @@ from fingerprint_enhancer.fingerprint_image_enhancer import FingerprintImageEnha
 
 def create_default_enhancer() -> FingerprintImageEnhancer:
     """Create the calibrated Gabor enhancer tuned against real Mantra L1 prints."""
-    return FingerprintImageEnhancer(ridge_segment_thresh=0.18, ridge_filter_thresh=-3.0)
+    return FingerprintImageEnhancer(ridge_segment_thresh=0.18, ridge_filter_thresh=0.0)
 
 
 def compute_image_quality(gray_img: np.ndarray, mask: Optional[np.ndarray] = None) -> int:
@@ -122,29 +122,62 @@ def _walk_branch(
     steps: int = 10,
     forbidden_first: Optional[set] = None,
 ) -> Tuple[int, int, int]:
-    """Walk along a skeleton branch up to `steps` pixels, returning (end_y, end_x, length)."""
+    """
+    Walk along a skeleton branch up to `steps` pixels, returning (end_y, end_x, length).
+    Uses a full visited set (seeded with origin and forbidden junction ring pixels)
+    and resolves 8-connected stair-steps instead of stopping prematurely.
+    """
     h, w = skel.shape
+    visited = set(forbidden_first) if forbidden_first else set()
+    visited.add((prev_y, prev_x))
+    visited.add((start_y, start_x))
     cy, cx = start_y, start_x
     py, px = prev_y, prev_x
     length = 1
 
-    for step_idx in range(steps - 1):
-        next_candidates = []
+    for _ in range(steps - 1):
+        vx, vy = cx - px, cy - py
+        cands = []
         for dy in (-1, 0, 1):
             for dx in (-1, 0, 1):
                 if dy == 0 and dx == 0:
                     continue
                 ny, nx = cy + dy, cx + dx
-                if 0 <= ny < h and 0 <= nx < w and skel[ny, nx] == 1:
-                    if ny == py and nx == px:
+                if 0 <= ny < h and 0 <= nx < w and skel[ny, nx] == 1 and (ny, nx) not in visited:
+                    # Prefer forward motion away from the previous pixel
+                    if (ny - py) ** 2 + (nx - px) ** 2 > 2:
+                        cands.append((ny, nx, dy * vy + dx * vx, abs(dx) + abs(dy)))
+
+        if not cands:
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    if dy == 0 and dx == 0:
                         continue
-                    if step_idx == 0 and forbidden_first and (ny, nx) in forbidden_first:
-                        continue
-                    next_candidates.append((ny, nx))
-        if len(next_candidates) != 1:
+                    ny, nx = cy + dy, cx + dx
+                    if 0 <= ny < h and 0 <= nx < w and skel[ny, nx] == 1 and (ny, nx) not in visited:
+                        cands.append((ny, nx, dy * vy + dx * vx, abs(dx) + abs(dy)))
+
+        if not cands:
             break
+
+        if len(cands) == 1:
+            ny, nx = cands[0][0], cands[0][1]
+        else:
+            # Stop only at a genuine non-adjacent junction; resolve adjacent stair-steps collinearly
+            pts = [(c[0], c[1]) for c in cands]
+            all_adj = all(
+                abs(pts[i][0] - pts[j][0]) <= 1 and abs(pts[i][1] - pts[j][1]) <= 1
+                for i in range(len(pts))
+                for j in range(i + 1, len(pts))
+            )
+            if not all_adj:
+                break
+            cands.sort(key=lambda c: (c[2], -c[3]), reverse=True)
+            ny, nx = cands[0][0], cands[0][1]
+
+        visited.add((ny, nx))
         py, px = cy, cx
-        cy, cx = next_candidates[0]
+        cy, cx = ny, nx
         length += 1
 
     return cy, cx, length
@@ -249,6 +282,7 @@ def _compute_minutia_angle(
     y: int,
     x: int,
     mtype: int,
+    min_branch_len: int = 3,
 ) -> Tuple[float, bool]:
     """
     Compute minutia direction angle [0, 360) per ISO/IEC 19794-2:2005 & ANSI/INCITS 378:
@@ -261,35 +295,35 @@ def _compute_minutia_angle(
     if mtype == 1 and len(branches) >= 1:
         ny, nx = branches[0]
         ey, ex, length = _walk_branch(skel, ny, nx, y, x, steps=10)
-        if length < 4:
-            return 0.0, False
-        return _angle_from_vector(ex - x, ey - y), True
+        if length >= 2:
+            return _angle_from_vector(ex - x, ey - y), True
+        return 0.0, False
 
     if mtype == 2 and len(branches) >= 3:
         branch_vecs = []
-        ring_set = set()
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if dy != 0 or dx != 0:
-                    ring_set.add((y + dy, x + dx))
+        ring_set = {
+            (y + dy, x + dx)
+            for dy in (-1, 0, 1)
+            for dx in (-1, 0, 1)
+            if not (dy == 0 and dx == 0)
+        }
 
         for ny, nx in branches[:3]:
             ey, ex, length = _walk_branch(
                 skel, ny, nx, y, x, steps=10, forbidden_first=ring_set - {(ny, nx)}
             )
-            if length < 4:
-                return 0.0, False
-            vx, vy = float(ex - x), float(ey - y)
-            norm = math.hypot(vx, vy)
-            if norm > 0:
-                branch_vecs.append((vx / norm, vy / norm))
+            if length >= min_branch_len:
+                vx, vy = float(ex - x), float(ey - y)
+                norm = math.hypot(vx, vy)
+                if norm > 0:
+                    branch_vecs.append((vx / norm, vy / norm))
 
-        if len(branch_vecs) == 3:
+        if len(branch_vecs) >= 2:
             # Find the two branches forming the acute-angle valley and average them
             best_pair = None
             best_dot = -2.0
-            for i in range(3):
-                for j in range(i + 1, 3):
+            for i in range(len(branch_vecs)):
+                for j in range(i + 1, len(branch_vecs)):
                     dot = branch_vecs[i][0] * branch_vecs[j][0] + branch_vecs[i][1] * branch_vecs[j][1]
                     if dot > best_dot:
                         best_dot = dot
@@ -349,6 +383,36 @@ def _prune_broken_ridge_pairs(
             dropped.add(j)
 
     return [m for idx, m in enumerate(candidates) if idx not in dropped]
+
+
+def _cluster_bifurcations(
+    skel: np.ndarray,
+    bif_ys: np.ndarray,
+    bif_xs: np.ndarray,
+    radius: float = 3.5,
+) -> List[Tuple[int, int]]:
+    """Collapse adjacent CN=3 skeleton pixels belonging to the same Y-junction."""
+    raw_pts = [(int(y_off + 1), int(x_off + 1)) for y_off, x_off in zip(bif_ys, bif_xs)]
+    if not raw_pts or radius <= 0:
+        return raw_pts
+
+    used = [False] * len(raw_pts)
+    clustered: List[Tuple[int, int]] = []
+    r2 = radius * radius
+    for i, (by, bx) in enumerate(raw_pts):
+        if used[i]:
+            continue
+        group = [(by, bx)]
+        used[i] = True
+        for j in range(i + 1, len(raw_pts)):
+            if not used[j]:
+                y2, x2 = raw_pts[j]
+                if (y2 - by) ** 2 + (x2 - bx) ** 2 <= r2:
+                    group.append((y2, x2))
+                    used[j] = True
+        best_pt = max(group, key=lambda pt: len(_distinct_ring_branches(skel, pt[0], pt[1])))
+        clustered.append(best_pt)
+    return clustered
 
 
 def extract_minutiae(
@@ -427,11 +491,11 @@ def extract_minutiae(
     mask_bordered[-1, :] = 0
     mask_bordered[:, 0] = 0
     mask_bordered[:, -1] = 0
-    erode_k = 33 if min(h, w) >= 240 else 21
+    erode_k = 17 if min(h, w) >= 240 else 13
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (erode_k, erode_k))
     inner_mask = cv2.erode(mask_bordered, kernel, iterations=1, borderType=cv2.BORDER_CONSTANT, borderValue=0)
     if np.sum(inner_mask) < 100:
-        inner_mask = cv2.erode(mask_bordered, np.ones((9, 9), dtype=np.uint8), iterations=1, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+        inner_mask = cv2.erode(mask_bordered, np.ones((7, 7), dtype=np.uint8), iterations=1, borderType=cv2.BORDER_CONSTANT, borderValue=0)
 
     # Distance from mask boundary for quality scoring
     dist_transform = cv2.distanceTransform(mask_bordered, cv2.DIST_L2, 5)
@@ -457,9 +521,10 @@ def extract_minutiae(
     center_mask = (skel[1:-1, 1:-1] == 1) & (inner_mask[1:-1, 1:-1] > 0)
     end_ys, end_xs = np.where(center_mask & (cn == 1))
     bif_ys, bif_xs = np.where(center_mask & (cn == 3))
+    clustered_bifs = _cluster_bifurcations(skel, bif_ys, bif_xs, radius=3.5)
 
-    margin_x = 18 if w >= 240 else 10
-    margin_y = 18 if h >= 240 else 10
+    margin_x = 10 if w >= 240 else 8
+    margin_y = 10 if h >= 240 else 8
     candidates: List[Dict] = []
 
     for y_off, x_off in zip(end_ys, end_xs):
@@ -473,8 +538,7 @@ def extract_minutiae(
         qual = int(round(max(25.0, min(98.0, 45.0 + 50.0 * border_q))))
         candidates.append({"x": x, "y": y, "type": 1, "angle": round(angle, 2), "quality": qual})
 
-    for y_off, x_off in zip(bif_ys, bif_xs):
-        y, x = int(y_off + 1), int(x_off + 1)
+    for y, x in clustered_bifs:
         if x < margin_x or x >= w - margin_x or y < margin_y or y >= h - margin_y:
             continue
         angle, valid = _compute_minutia_angle(skel, orientim, y, x, mtype=2)
@@ -485,7 +549,7 @@ def extract_minutiae(
         qual = int(round(max(30.0, min(99.0, 50.0 + 48.0 * border_q))))
         candidates.append({"x": x, "y": y, "type": 2, "angle": round(angle, 2), "quality": qual})
 
-    candidates = _prune_broken_ridge_pairs(candidates, max_gap=16.0, min_opp_angle=140.0)
+    candidates = _prune_broken_ridge_pairs(candidates, max_gap=12.0, min_opp_angle=140.0)
 
     # Sort by quality descending, then spatial NMS to remove spurious clusters
     candidates.sort(key=lambda m: m["quality"], reverse=True)

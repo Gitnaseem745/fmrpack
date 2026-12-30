@@ -15,6 +15,7 @@ export interface ConvertOptions {
     finger?: string | number;
     dpi?: number;
     impressionType?: number;
+    deviceId?: number;
     flip?: boolean;
     preview?: boolean;
     maxMinutiae?: number;

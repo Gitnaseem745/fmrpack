@@ -107,6 +107,7 @@ npx fmrpack --inspect ./iso_records/L2.fmr
 | `--finger` | | `unknown` (`0`) | ISO finger position `0–10` or name (`left_thumb`, `right_index`, `L2`) |
 | `--dpi` | | `500` | Scanner resolution in DPI |
 | `--impression` | | `0` | ISO impression type (`0` = live-scan plain) |
+| `--device-id` | | `0` | FIR capture device ID (decimal or `0x` hex) |
 | `--recursive` | `-r` | `false` | Recursively scan subdirectories |
 | `--flip` | | `false` | Horizontally flip image before encoding/extraction |
 | `--preview` | | `false` | Save `*_minutiae.png` showing ridge endings (green) & bifurcations (red) |

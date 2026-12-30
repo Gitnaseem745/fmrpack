@@ -78,7 +78,7 @@ def encode_fir(
     quality: int = 80,
     impression_type: int = 0,
     compression_code: int = 0,
-    capture_device_id: int = 0x0102,
+    capture_device_id: int = 0x0000,
     acquisition_level: Optional[int] = None,
     view_count: int = 1,
     view_number: int = 1,

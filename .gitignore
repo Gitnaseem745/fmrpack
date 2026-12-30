@@ -9,3 +9,4 @@ test_output/
 fir_fmr_output/
 fmrpack_output/
 *.zip
+fingers/

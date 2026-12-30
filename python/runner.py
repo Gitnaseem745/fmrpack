@@ -111,6 +111,7 @@ def process_job(job: Dict[str, Any], enhancer: FingerprintImageEnhancer) -> Dict
     dpi_override = job.get("dpi")
     finger_opt = job.get("finger", "auto")
     impression_type = int(job.get("impression_type", 0))
+    capture_device_id = int(job.get("device_id", 0))
     compression = job.get("compression", "wsq")
     max_minutiae = int(job.get("max_minutiae", 255))
     min_distance = float(job.get("min_distance", 10.0))
@@ -155,6 +156,7 @@ def process_job(job: Dict[str, Any], enhancer: FingerprintImageEnhancer) -> Dict
                 quality=quality,
                 impression_type=impression_type,
                 compression_code=comp_code,
+                capture_device_id=capture_device_id,
             )
             with open(fir_output, "wb") as f:
                 f.write(fir_bytes)

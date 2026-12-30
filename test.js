@@ -116,6 +116,7 @@ async function runTests() {
         const firInfo = await inspectFile(res[0].fir);
         assert.strictEqual(firInfo.format, 'FIR');
         assert.strictEqual(firInfo.version, '010');
+        assert.strictEqual(firInfo.captureDeviceId, 0, 'Default capture device ID should be 0x0000');
         assert.strictEqual(firInfo.acquisitionLevel, 31, 'Acquisition level should be 31');
         assert.strictEqual(firInfo.compressionCode, 2, 'Default FIR compression should be WSQ (2)');
         assert.strictEqual(firInfo.images[0].fingerPosition, 0);
